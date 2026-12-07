@@ -12,33 +12,17 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Find and Extract RaZeCord ZIP
+      - name: Extract Source
         run: |
           ZIP=$(find . -maxdepth 3 -type f -iname "*.zip" | head -n 1)
-
-          if [ -z "$ZIP" ]; then
-            echo "ERROR: No ZIP file found!"
-            exit 1
-          fi
-
-          echo "Found source: $ZIP"
+          test -n "$ZIP"
           mkdir -p razecord
           unzip -o "$ZIP" -d razecord
 
-      - name: Verify Android Project
-        run: |
-          if [ ! -f razecord/app/build.gradle ]; then
-            echo "ERROR: Android app/build.gradle not found!"
-            find razecord -maxdepth 4 -type f
-            exit 1
-          fi
-
-          echo "RaZeCord project found!"
-
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -49,36 +33,37 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Configure JVM Targets
+      - name: Inspect Gradle Configuration
         run: |
-          cat >> razecord/app/build.gradle <<'EOF'
-
-          android {
-              compileOptions {
-                  sourceCompatibility JavaVersion.VERSION_17
-                  targetCompatibility JavaVersion.VERSION_17
-              }
-          }
-
-          tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
-              kotlinOptions {
-                  jvmTarget = "17"
-              }
-          }
-          EOF
+          echo "===== APP BUILD GRADLE ====="
+          cat razecord/app/build.gradle
+          echo "===== ROOT BUILD GRADLE ====="
+          cat razecord/build.gradle
+          echo "===== SETTINGS GRADLE ====="
+          cat razecord/settings.gradle
 
       - name: Build RaZeCord
         working-directory: razecord
+        continue-on-error: true
         run: |
-          gradle assembleDebug --stacktrace --info --warning-mode all
+          gradle assembleDebug --stacktrace --info > ../build-log.txt 2>&1
+          RESULT=$?
+          cat ../build-log.txt
+          exit $RESULT
 
-      - name: Verify APK
-        run: |
-          find razecord -type f -name "*.apk"
-
-      - name: Upload RaZeCord
+      - name: Upload Diagnostic Log
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: RaZeCord
+          path: build-log.txt
+          if-no-files-found: ignore
+
+      - name: Upload APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RaZeCord-APK
           path: razecord/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          
