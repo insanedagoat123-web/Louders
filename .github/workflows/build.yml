@@ -12,17 +12,22 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Extract Source
+      - name: Extract RaZeCord Source
         run: |
           ZIP=$(find . -maxdepth 3 -type f -iname "*.zip" | head -n 1)
-          test -n "$ZIP"
+
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: Source ZIP not found!"
+            exit 1
+          fi
+
           mkdir -p razecord
           unzip -o "$ZIP" -d razecord
 
-      - name: Setup Java
+      - name: Setup Java 17
         uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -33,37 +38,55 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Inspect Gradle Configuration
+      - name: Configure Java and Kotlin
         run: |
-          echo "===== APP BUILD GRADLE ====="
-          cat razecord/app/build.gradle
-          echo "===== ROOT BUILD GRADLE ====="
-          cat razecord/build.gradle
-          echo "===== SETTINGS GRADLE ====="
-          cat razecord/settings.gradle
+          cat >> razecord/app/build.gradle <<'EOF'
+
+          android {
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+
+          tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+          EOF
+
+          echo "Java and Kotlin targets configured."
 
       - name: Build RaZeCord
+        id: build
         working-directory: razecord
-        continue-on-error: true
         run: |
-          gradle assembleDebug --stacktrace --info > ../build-log.txt 2>&1
+          set +e
+          gradle assembleDebug --stacktrace --console=plain > ../build-log.txt 2>&1
           RESULT=$?
-          cat ../build-log.txt
+
+          if [ "$RESULT" -ne 0 ]; then
+            echo "===== BUILD ERROR ====="
+            tail -n 120 ../build-log.txt
+          else
+            echo "RaZeCord build successful!"
+          fi
+
           exit $RESULT
 
-      - name: Upload Diagnostic Log
+      - name: Upload Build Diagnostic
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: RaZeCord
+          name: RaZeCord-Build-Log
           path: build-log.txt
           if-no-files-found: ignore
 
-      - name: Upload APK
-        if: success()
+      - name: Upload RaZeCord APK
+        if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: RaZeCord-APK
+          name: RaZeCord
           path: razecord/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          
