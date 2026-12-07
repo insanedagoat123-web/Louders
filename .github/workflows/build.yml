@@ -15,16 +15,20 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Install Unzip
-        run: sudo apt-get update && sudo apt-get install -y unzip
-
-      - name: Extract RaZeCord Source
+      - name: Find and Extract ZIP
         run: |
-          mkdir -p razecord
-          unzip -o raze_android_source.zip -d razecord
-          echo "RaZeCord source extracted successfully"
+          ZIP=$(find . -maxdepth 3 -type f -iname "*.zip" | head -n 1)
 
-      - name: Setup Java 17
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: No ZIP file found in repository!"
+            exit 1
+          fi
+
+          echo "Found ZIP: $ZIP"
+          mkdir -p razecord
+          unzip -o "$ZIP" -d razecord
+
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -35,7 +39,7 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build RaZeCord APK
+      - name: Build RaZeCord
         working-directory: razecord
         run: gradle assembleDebug
 
@@ -43,6 +47,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: RaZeCord
-          path: razecord/app/build/outputs/apk/debug/*.apk
+          path: razecord/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          
