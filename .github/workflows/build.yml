@@ -20,7 +20,7 @@ jobs:
           ZIP=$(find . -maxdepth 3 -type f -iname "*.zip" | head -n 1)
 
           if [ -z "$ZIP" ]; then
-            echo "No source ZIP found!"
+            echo "Source ZIP not found!"
             exit 1
           fi
 
@@ -38,11 +38,23 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Fix JVM Target
+      - name: Fix Java and Kotlin Targets
         run: |
-          sed -i 's/JavaVersion.VERSION_1_8/JavaVersion.VERSION_17/g' razecord/app/build.gradle
-          sed -i 's/jvmTarget = "1.8"/jvmTarget = "17"/g' razecord/app/build.gradle
-          sed -i "s/jvmTarget = '1.8'/jvmTarget = '17'/g" razecord/app/build.gradle
+          cat >> razecord/app/build.gradle <<'EOF'
+
+          android {
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+
+          tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+          EOF
 
       - name: Build RaZeCord
         working-directory: razecord
@@ -54,3 +66,4 @@ jobs:
           name: RaZeCord
           path: razecord/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          
