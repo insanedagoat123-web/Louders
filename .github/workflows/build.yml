@@ -16,16 +16,33 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Extract RaZeCord Source
+        shell: bash
         run: |
-          ZIP=$(find . -maxdepth 3 -type f -iname "*.zip" | head -n 1)
+          ZIP=$(find . -maxdepth 4 -type f -iname "RaZeCord_Android_Source.zip" -print -quit)
 
           if [ -z "$ZIP" ]; then
-            echo "ERROR: Source ZIP not found!"
+            echo "ERROR: RaZeCord_Android_Source.zip not found!"
+            echo "ZIP files in repository:"
+            find . -type f -iname "*.zip"
             exit 1
           fi
 
+          echo "Found source: $ZIP"
+
           mkdir -p razecord
           unzip -o "$ZIP" -d razecord
+
+          if [ ! -f razecord/settings.gradle ] && [ ! -f razecord/settings.gradle.kts ]; then
+            echo "ERROR: settings.gradle not found after extraction."
+            find razecord -maxdepth 4 -type f
+            exit 1
+          fi
+
+          if [ ! -f razecord/app/build.gradle ]; then
+            echo "ERROR: app/build.gradle not found."
+            find razecord -maxdepth 5 -type f
+            exit 1
+          fi
 
       - name: Setup Java 17
         uses: actions/setup-java@v5
@@ -33,15 +50,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
+      - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.9'
 
       - name: Configure Java and Kotlin
+        shell: bash
         run: |
           cat >> razecord/app/build.gradle <<'EOF'
 
+          // RaZeCord build compatibility settings
           android {
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -61,19 +80,32 @@ jobs:
       - name: Build RaZeCord
         id: build
         working-directory: razecord
+        shell: bash
         run: |
           set +e
+
           gradle assembleDebug --stacktrace --console=plain > ../build-log.txt 2>&1
           RESULT=$?
 
-          if [ "$RESULT" -ne 0 ]; then
-            echo "===== BUILD ERROR ====="
-            tail -n 120 ../build-log.txt
-          else
+          echo "========== GRADLE ERROR SUMMARY =========="
+          grep -n -A 15 -B 3 "What went wrong:" ../build-log.txt || true
+
+          echo "========== COMPILATION ERRORS =========="
+          grep -n -E "^e: | error:|Unresolved reference|Could not resolve|Could not find|Execution failed" ../build-log.txt || true
+
+          echo "========== LOG START =========="
+          head -n 60 ../build-log.txt
+
+          echo "========== LOG END =========="
+          tail -n 60 ../build-log.txt
+
+          if [ "$RESULT" -eq 0 ]; then
             echo "RaZeCord build successful!"
+          else
+            echo "RaZeCord build failed with exit code $RESULT"
           fi
 
-          exit $RESULT
+          exit "$RESULT"
 
       - name: Upload Build Diagnostic
         if: always()
@@ -90,3 +122,4 @@ jobs:
           name: RaZeCord
           path: razecord/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          
